@@ -45,3 +45,6 @@ yarn-error.log
 /odd
 # Local AI runtime state
 .atl/
+
+# CodeGraph local index
+/.codegraph/

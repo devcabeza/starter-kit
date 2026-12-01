@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Application\Auth\Support\MagicLinkTokenHasher;
 use App\Infrastructure\Messaging\MagicLinkNotifier;
 use App\Infrastructure\Persistence\Eloquent\Repositories\EloquentMagicLinkTokenRepository;
 use App\Infrastructure\Persistence\Eloquent\Repositories\EloquentUserRepository;
@@ -40,6 +41,13 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(
             MagicLinkNotifierInterface::class,
             MagicLinkNotifier::class,
+        );
+
+        $this->app->singleton(
+            MagicLinkTokenHasher::class,
+            fn (): MagicLinkTokenHasher => new MagicLinkTokenHasher(
+                (string) config('app.key'),
+            ),
         );
     }
 

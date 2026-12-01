@@ -43,11 +43,13 @@ final class EloquentMagicLinkTokenRepository implements MagicLinkTokenRepository
         return $model ? $this->toDomain($model) : null;
     }
 
-    public function markAsUsed(int|string $tokenId): void
+    public function consumeToken(int|string $tokenId): bool
     {
-        EloquentMagicLinkToken::where('id', $tokenId)->update([
-            'used_at' => now(),
-        ]);
+        return EloquentMagicLinkToken::where('id', $tokenId)
+            ->whereNull('used_at')
+            ->update([
+                'used_at' => now(),
+            ]) === 1;
     }
 
     public function invalidateTokensForEmail(string $email): void

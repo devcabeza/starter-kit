@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Application\Auth\Support\MagicLinkTokenHasher;
 use App\Infrastructure\Mail\MagicLinkMail;
 use App\Infrastructure\Persistence\Eloquent\Models\EloquentMagicLinkToken;
 use App\Livewire\Auth\MagicLogin;
@@ -90,4 +91,29 @@ test('uses existing user and invalidates previous active tokens', function () {
     expect($activeCount)->toBe(1);
 
     Mail::assertQueued(MagicLinkMail::class);
+});
+
+test('stores a keyed hmac digest of the code instead of a bare sha256', function () {
+    Mail::fake();
+
+    $email = 'hash.test@example.com';
+    $sentCode = null;
+
+    Livewire::test(MagicLogin::class)
+        ->set('email', $email)
+        ->call('submit')
+        ->assertHasNoErrors();
+
+    Mail::assertQueued(MagicLinkMail::class, function (MagicLinkMail $mail) use (&$sentCode): bool {
+        $sentCode = $mail->tokenCode;
+
+        return true;
+    });
+
+    $stored = EloquentMagicLinkToken::where('email', $email)->latest('id')->firstOrFail();
+    $hasher = app(MagicLinkTokenHasher::class);
+
+    expect($stored->token_hash)
+        ->toBe($hasher->hash((string) $sentCode))
+        ->not->toBe(hash('sha256', (string) $sentCode));
 });

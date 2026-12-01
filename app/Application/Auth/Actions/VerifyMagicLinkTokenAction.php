@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Auth\Actions;
 
 use App\Application\Auth\DTOs\VerifyMagicLinkDTO;
+use App\Application\Auth\Support\MagicLinkTokenHasher;
 use App\Domain\Auth\Exceptions\InvalidMagicLinkTokenException;
 use App\Domain\Auth\Exceptions\MagicLinkTokenAlreadyUsedException;
 use App\Domain\Auth\Exceptions\MagicLinkTokenExpiredException;
@@ -17,6 +18,7 @@ final class VerifyMagicLinkTokenAction
     public function __construct(
         private readonly UserRepositoryInterface $userRepository,
         private readonly MagicLinkTokenRepositoryInterface $tokenRepository,
+        private readonly MagicLinkTokenHasher $hasher,
     ) {}
 
     /**
@@ -33,9 +35,19 @@ final class VerifyMagicLinkTokenAction
             throw new InvalidMagicLinkTokenException;
         }
 
-        $tokenHash = hash('sha256', $normalizedToken);
+        $tokenHash = $this->hasher->hash($normalizedToken);
 
         $token = $this->tokenRepository->findValidToken($normalizedEmail, $tokenHash);
+
+        if ($token === null) {
+            // Transitional dual-read: tokens minted before the keyed-hash
+            // rollout are stored as a bare sha256 digest. They expire within
+            // the token TTL, so this branch can be removed after one rollout.
+            $token = $this->tokenRepository->findValidToken(
+                $normalizedEmail,
+                $this->hasher->legacyHash($normalizedToken),
+            );
+        }
 
         if ($token === null) {
             throw new InvalidMagicLinkTokenException;
@@ -49,8 +61,11 @@ final class VerifyMagicLinkTokenAction
             throw new MagicLinkTokenAlreadyUsedException;
         }
 
-        // Mark token as used
-        $this->tokenRepository->markAsUsed($token->id);
+        // Consume the token atomically: only the request that flips used_at
+        // from null may authenticate, so concurrent replays cannot both win.
+        if (! $this->tokenRepository->consumeToken($token->id)) {
+            throw new MagicLinkTokenAlreadyUsedException;
+        }
 
         // Mark email as verified
         $this->userRepository->markEmailAsVerified($token->userId);

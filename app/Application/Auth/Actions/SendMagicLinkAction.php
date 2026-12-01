@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Auth\Actions;
 
 use App\Application\Auth\DTOs\SendMagicLinkDTO;
+use App\Application\Auth\Support\MagicLinkTokenHasher;
 use App\Ports\Out\Messaging\MagicLinkNotifierInterface;
 use App\Ports\Out\Persistence\MagicLinkTokenRepositoryInterface;
 use App\Ports\Out\Persistence\UserRepositoryInterface;
@@ -16,6 +17,7 @@ final class SendMagicLinkAction
         private readonly UserRepositoryInterface $userRepository,
         private readonly MagicLinkTokenRepositoryInterface $tokenRepository,
         private readonly MagicLinkNotifierInterface $notifier,
+        private readonly MagicLinkTokenHasher $hasher,
     ) {}
 
     public function execute(SendMagicLinkDTO $dto): void
@@ -34,7 +36,7 @@ final class SendMagicLinkAction
 
         // Generate a 6-digit numeric token
         $rawToken = str_pad((string) random_int(100000, 999999), 6, '0', STR_PAD_LEFT);
-        $tokenHash = hash('sha256', $rawToken);
+        $tokenHash = $this->hasher->hash($rawToken);
         $expiresAt = (new DateTimeImmutable)->modify('+15 minutes');
 
         // Persist token
