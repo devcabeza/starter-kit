@@ -47,12 +47,11 @@ cp .env.example .env
 Edita el archivo `.env` con tus configuraciones:
 
 ```env
-# Capacitor Configuration
-CAPACITOR_APP_ID=com.tuempresa.app
-CAPACITOR_APP_NAME=MiApp
-CAPACITOR_SERVER_URL=https://app.tuempresa.com
-CAPACITOR_SERVER_CLEARTEXT=false
-CAPACITOR_ANDROID_SCHEME=https
+# NativePHP Configuration
+NATIVEPHP_APP_ID=com.tuempresa.app
+NATIVEPHP_APP_VERSION=DEBUG
+NATIVEPHP_APP_VERSION_CODE=1
+SYNC_BASE_URL=https://app.tuempresa.com
 ```
 
 ---
@@ -113,29 +112,19 @@ Los objetos se suben con nombre estable (`laravertex.apk`, `laravertex-canary.ap
 
 ## Variables de Entorno
 
-### Variables de Capacitor (`.env`)
+### Variables de NativePHP (`.env`)
 
-Estas variables se usan para configurar la app móvil:
+Estas variables configuran el runtime móvil y el servidor remoto de sincronización:
 
 ```env
-# Identificación de la app
-CAPACITOR_APP_ID=com.tuempresa.app          # ID único de la app
-CAPACITOR_APP_NAME=MiApp                     # Nombre visible de la app
+# Identificación y versionado de la app
+NATIVEPHP_APP_ID=com.tuempresa.app              # ID único de la app
+NATIVEPHP_APP_VERSION=1.0.0                     # Versión visible (usar DEBUG en desarrollo)
+NATIVEPHP_APP_VERSION_CODE=1                    # Build number interno (sube en cada release)
 
-# Build
-CAPACITOR_WEB_DIR=dist                       # Directorio de salida de Vite
-
-# Servidor Remoto
-CAPACITOR_SERVER_URL=https://app.tuempresa.com  # URL de tu backend Laravel
-CAPACITOR_SERVER_CLEARTEXT=false                 # Permitir HTTP (false en prod)
-CAPACITOR_ANDROID_SCHEME=https                   # Scheme para Android
-
-# Personalización de Marca e Iconos
-CAPACITOR_ICON_BG_COLOR=#ffffff              # Color de fondo del icono adaptativo
-CAPACITOR_SPLASH_BG_COLOR=#ffffff            # Color de fondo del splash screen
-
-# CORS
-FRONTEND_URL=https://app.tuempresa.com      # URL del frontend para CORS
+# Servidor remoto para sync y auth offline-first
+APP_URL=https://app.tuempresa.com
+SYNC_BASE_URL=https://app.tuempresa.com         # URL base de /api/v1/sync/* y /api/v1/auth/*
 ```
 
 ### Variables de GitHub Actions
@@ -161,14 +150,15 @@ GitHub Actions resuelve el entorno (production | staging)
 ┌──────────────────────────────────────────────┐
 │  1. Checkout del código                      │
 │  2. Resolver entorno (URL, appId, nombres)   │
-│  3. Setup Node.js 22 + npm ci                │
-│  4. Crear .env con secrets                   │
-│  5. npm run build (Vite → dist)              │
-│  6. Setup Java 21 + Android SDK              │
-│  7. npx cap add android + iconos + sync      │
-│  8. Build APK y AAB (gradlew)                │
-│  9. Upload artifacts (GitHub Actions)        │
-│ 10. Upload APK/AAB a Cloudflare R2           │
+│  3. Setup PHP 8.4 + Composer install         │
+│  4. Setup Node.js 22 + npm ci                │
+│  5. Configurar .env (NativePHP + SYNC_BASE_URL) │
+│  6. npm run build (Vite → dist)              │
+│  7. Setup Java 21 + Android SDK              │
+│  8. php artisan native:install android       │
+│  9. native:package + gradlew bundleDebug     │
+│ 10. Upload artifacts (GitHub Actions)        │
+│ 11. Upload APK/AAB a Cloudflare R2           │
 └──────────────────────────────────────────────┘
         ↓
 APK público en el bucket R2 del entorno
@@ -264,14 +254,14 @@ starter-kit/
 ├── .github/
 │   └── workflows/
 │       └── build-mobile.yml    # Workflow de CI/CD
-├── capacitor.config.ts         # Configuración de Capacitor
 ├── config/
-│   ├── cors.php               # Configuración CORS
-│   └── mobile.php             # URL pública de descarga del APK
+│   ├── nativephp.php           # Configuración de NativePHP Mobile
+│   ├── mobile.php              # URL pública de descarga del APK
+│   └── services.php            # URL remota de sync (services.sync.base_url)
 ├── docs/
-│   └── MOBILE_BUILD_SETUP.md  # Este archivo
-├── .env.example               # Template de variables
-└── package.json               # Scripts de Capacitor
+│   ├── MOBILE_BUILD_SETUP.md   # Este archivo
+│   └── OFFLINE_SYNC.md         # Arquitectura offline-first y sync
+└── .env.example                # Template de variables
 ```
 
 ---
@@ -281,38 +271,18 @@ starter-kit/
 ### Desarrollo Local
 
 ```bash
-# Build web assets
+# Build web assets (siempre antes de empaquetar o correr en emulador)
 npm run build
 
-# Inicializar Capacitor (solo primera vez)
-npm run cap:init
+# Instalar runtime Android de NativePHP (primera vez)
+php artisan native:install android
 
-# Agregar Android (solo primera vez)
-npm run cap:add:android
+# Ejecutar en emulador o dispositivo conectado
+php artisan native:run --build=debug
 
-# Build completo de Android (incluye build web, generación de iconos y sync)
-npm run build:android
-
-# Generar iconos y splash screens manualmente
-npm run cap:icons
-# o con Make
-make capacitor-icons
+# Empaquetar APK de distribución
+php artisan native:package android --build=debug
 ```
-
-### 🎨 Personalización de Iconos y Splash Screen
-
-Para cambiar la identidad de la app móvil en cualquier nuevo proyecto:
-
-1. **Reemplaza el logo**:
-   - Ubicación por defecto: `public/mobile-icons/logo.png` (PNG transparente recomendado, min 512x512 o 1024x1024).
-   - Opcionalmente puedes usar `public/logo.png`, `public/apple-touch-icon.png` o `public/favicon.svg`.
-2. **Generar los recursos**:
-   - Ejecuta `npm run cap:icons` o compila con `npm run build:android`.
-   - El script genera automáticamente:
-     - Iconos normales y redondeados para todas las densidades (`mdpi`, `hdpi`, `xhdpi`, `xxhdpi`, `xxxhdpi`).
-     - Iconos adaptativos de Android (`ic_launcher_foreground.png`) con zona segura (safe-zone 66%) para evitar recortes en Android 8+.
-     - Splash screens en todas las resoluciones y orientaciones (portrait y landscape).
-     - Elimina los vectores XML por defecto de Capacitor para garantizar que no se sobreescriba tu icono en dispositivos modernos.
 
 ### GitHub CLI
 
@@ -331,7 +301,7 @@ gh run download {run-id}
 
 ## Troubleshooting
 
-### Error: "CAPACITOR_SERVER_URL not set"
+### Error: "PRODUCTION_URL is not set" o "STAGING_URL is not set"
 
 **Causa**: No se ha configurado el secret `PRODUCTION_URL` (producción) o `STAGING_URL` (staging) en GitHub.
 
@@ -351,39 +321,30 @@ gh run download {run-id}
 
 **Solución**: Configurá una keystore de release estable (ver [Generar Keystore](#generar-keystore-para-android)) y cambiá `assembleDebug` por `assembleRelease` en el workflow.
 
-### Error: "CORS policy blocked"
+### Error: "No se conecta al servidor remoto de sync"
 
-**Causa**: Tu servidor Laravel no permite conexiones desde la app móvil.
+**Causa**: `SYNC_BASE_URL` (o `APP_URL`) no apunta a tu servidor Laravel remoto en el build móvil.
 
 **Solución**:
-1. Agrega `capacitor://localhost` a `allowed_origins` en `config/cors.php`
-2. Agrega `http://localhost` para Android
+1. Verifica que `PRODUCTION_URL` / `STAGING_URL` esté configurado en los secrets de GitHub
+2. En local, define `SYNC_BASE_URL` en `.env` apuntando al backend remoto
 
 ### Error: "Build failed in gradlew"
 
-**Causa**: Problemas con la configuración de Android SDK.
+**Causa**: Problemas con la configuración de Android SDK o versión de Java.
 
 **Solución**:
-1. Verifica que Java 21 esté configurado en el workflow
+1. Verifica que Java 21 (Temurin) esté configurado (`NATIVEPHP_GRADLE_PATH` en local)
 2. Revisa los logs del workflow para errores específicos
-
-### Error: "Module not found: @capacitor/cli"
-
-**Causa**: Las dependencias de Capacitor no están instaladas.
-
-**Solución**:
-```bash
-npm install @capacitor/core @capacitor/cli @capacitor/android
-```
 
 ---
 
 ## Recursos Adicionales
 
-- [Documentación de Capacitor](https://capacitorjs.com/docs)
+- [Documentación de NativePHP Mobile](https://nativephp.com/docs/mobile)
+- [Guía de Sincronización Offline-First](./OFFLINE_SYNC.md)
 - [GitHub Actions Documentation](https://docs.github.com/en/actions)
 - [Android Developer Guide](https://developer.android.com/guide)
-- [Laravel CORS Documentation](https://laravel.com/docs/routing#cors)
 
 ---
 
@@ -392,9 +353,9 @@ npm install @capacitor/core @capacitor/cli @capacitor/android
 Si tienes problemas:
 
 1. Revisa los [Troubleshooting](#troubleshooting)
-2. Consulta la [documentación de Capacitor](https://capacitorjs.com/docs)
+2. Consulta la [documentación de NativePHP Mobile](https://nativephp.com/docs/mobile)
 3. Abre un issue en el repositorio
 
 ---
 
-**Última actualización**: 2026-11-19
+**Última actualización**: 2026-12-01
