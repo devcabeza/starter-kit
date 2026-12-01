@@ -48,3 +48,6 @@ yarn-error.log
 
 # CodeGraph local index
 /.codegraph/
+
+/nativephp
+/native

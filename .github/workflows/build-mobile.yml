@@ -92,24 +92,50 @@ jobs:
 
           echo "Target: $TARGET ($APP_ID) -> $SERVER_URL"
 
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, xml, ctype, iconv, intl, pdo_sqlite, sqlite3, zip
+          coverage: none
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --no-dev --optimize-autoloader
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
 
-      - name: Install dependencies
+      - name: Install Node dependencies
         run: npm ci
 
-      - name: Create .env file for Capacitor
+      - name: Configure NativePHP .env
+        env:
+          TARGET_ENV: ${{ steps.env-config.outputs.target_env }}
         run: |
-          echo "CAPACITOR_APP_ID=${{ steps.env-config.outputs.app_id }}" > .env
-          echo "CAPACITOR_APP_NAME=${{ steps.env-config.outputs.app_name }}" >> .env
-          echo "CAPACITOR_WEB_DIR=dist" >> .env
-          echo "CAPACITOR_SERVER_URL=${{ steps.env-config.outputs.server_url }}" >> .env
-          echo "CAPACITOR_SERVER_CLEARTEXT=false" >> .env
-          echo "CAPACITOR_ANDROID_SCHEME=https" >> .env
-          echo "FRONTEND_URL=${{ steps.env-config.outputs.server_url }}" >> .env
+          set -euo pipefail
+
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [ -z "$VERSION" ] || [ "$VERSION" = "main" ] || [ "$VERSION" = "staging" ]; then
+            VERSION="1.0.${GITHUB_RUN_NUMBER}"
+            if [ "$TARGET_ENV" = "staging" ]; then
+              VERSION="${VERSION}-canary"
+            fi
+          fi
+
+          cp .env.example .env
+          php artisan key:generate --force
+
+          {
+            echo "APP_NAME=\"${{ steps.env-config.outputs.app_name }}\""
+            echo "APP_URL=${{ steps.env-config.outputs.server_url }}"
+            echo "SYNC_BASE_URL=${{ steps.env-config.outputs.server_url }}"
+            echo "NATIVEPHP_APP_ID=${{ steps.env-config.outputs.app_id }}"
+            echo "NATIVEPHP_APP_VERSION=${VERSION}"
+            echo "NATIVEPHP_APP_VERSION_CODE=${GITHUB_RUN_NUMBER}"
+          } >> .env
 
       - name: Build web assets
         run: npm run build
@@ -127,47 +153,15 @@ jobs:
         with:
           packages: 'platform-tools'
 
-      - name: Setup Capacitor
-        run: |
-          npm install @capacitor/android
-          npx cap add android
+      - name: Install NativePHP Android runtime
+        run: php artisan native:install android --no-interaction
 
-      - name: Install ImageMagick
-        run: sudo apt-get update && sudo apt-get install -y imagemagick
-
-      - name: Generate mobile icons
-        run: ./scripts/generate-mobile-icons.sh
-
-      - name: Sync Capacitor
-        run: npx cap sync android
-
-      - name: Configure Android Version
-        env:
-          TARGET_ENV: ${{ steps.env-config.outputs.target_env }}
+      - name: Build Android APK & AAB via NativePHP
         run: |
           set -euo pipefail
-
-          VERSION="${GITHUB_REF_NAME#v}"
-          if [ -z "$VERSION" ] || [ "$VERSION" = "main" ] || [ "$VERSION" = "staging" ]; then
-            VERSION="1.0.${GITHUB_RUN_NUMBER}"
-            if [ "$TARGET_ENV" = "staging" ]; then
-              VERSION="${VERSION}-canary"
-            fi
-          fi
-
-          sed -i "s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle
-          sed -i "s/versionCode 1/versionCode ${GITHUB_RUN_NUMBER}/" android/app/build.gradle
-          echo "Building version $VERSION (code ${GITHUB_RUN_NUMBER}) for $TARGET_ENV"
-
-      - name: Build Android APK
-        working-directory: android
-        run: |
+          php artisan native:package android --build=debug
+          cd nativephp/android
           chmod +x gradlew
-          ./gradlew assembleDebug
-
-      - name: Build Android AAB (for Play Store)
-        working-directory: android
-        run: |
           ./gradlew bundleDebug
 
       - name: Prepare build artifacts
@@ -177,21 +171,25 @@ jobs:
         run: |
           set -euo pipefail
 
-          cp android/app/build/outputs/apk/debug/app-debug.apk "android/app/build/outputs/apk/debug/$APK_NAME"
-          cp android/app/build/outputs/bundle/debug/app-debug.aab "android/app/build/outputs/bundle/debug/$AAB_NAME"
+          APK_SRC=$(find nativephp/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          AAB_SRC=$(find nativephp/android/app/build/outputs/bundle -name "*.aab" | head -n 1)
+
+          mkdir -p dist/mobile
+          cp "$APK_SRC" "dist/mobile/$APK_NAME"
+          cp "$AAB_SRC" "dist/mobile/$AAB_NAME"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: android-apk-${{ steps.env-config.outputs.target_env }}-${{ github.sha }}
-          path: android/app/build/outputs/apk/debug/${{ steps.env-config.outputs.apk_filename }}
+          path: dist/mobile/${{ steps.env-config.outputs.apk_filename }}
           retention-days: 30
 
       - name: Upload AAB artifact
         uses: actions/upload-artifact@v4
         with:
           name: android-aab-${{ steps.env-config.outputs.target_env }}-${{ github.sha }}
-          path: android/app/build/outputs/bundle/debug/${{ steps.env-config.outputs.aab_filename }}
+          path: dist/mobile/${{ steps.env-config.outputs.aab_filename }}
           retention-days: 30
 
       - name: Upload binaries to Cloudflare R2
@@ -207,8 +205,8 @@ jobs:
           R2_BUCKET_STAGING: ${{ secrets.R2_BUCKET_STAGING }}
           R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
           TARGET_ENV: ${{ steps.env-config.outputs.target_env }}
-          APK_PATH: android/app/build/outputs/apk/debug/${{ steps.env-config.outputs.apk_filename }}
-          AAB_PATH: android/app/build/outputs/bundle/debug/${{ steps.env-config.outputs.aab_filename }}
+          APK_PATH: dist/mobile/${{ steps.env-config.outputs.apk_filename }}
+          AAB_PATH: dist/mobile/${{ steps.env-config.outputs.aab_filename }}
           APK_NAME: ${{ steps.env-config.outputs.apk_filename }}
           AAB_NAME: ${{ steps.env-config.outputs.aab_filename }}
           IS_TAG: ${{ github.ref_type == 'tag' }}

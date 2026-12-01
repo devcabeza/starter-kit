@@ -11,6 +11,7 @@ use App\Application\Auth\DTOs\VerifyMagicLinkDTO;
 use App\Domain\Auth\Exceptions\InvalidMagicLinkTokenException;
 use App\Domain\Auth\Exceptions\MagicLinkTokenAlreadyUsedException;
 use App\Domain\Auth\Exceptions\MagicLinkTokenExpiredException;
+use App\Domain\Auth\Exceptions\NetworkRequiredForAuthException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
@@ -85,7 +86,13 @@ class VerifyToken extends Component
             userAgent: $request->userAgent(),
         );
 
-        $sendAction->execute($dto);
+        try {
+            $sendAction->execute($dto);
+        } catch (NetworkRequiredForAuthException) {
+            $this->errorMessage = 'Necesitas conexión a internet para reenviar el código.';
+
+            return;
+        }
 
         $this->token = '';
         session()->forget('magic_auth_token');

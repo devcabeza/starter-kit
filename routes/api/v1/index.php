@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Application\Health\Actions\CheckSystemHealthAction;
+use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\SyncController;
 use App\Http\Responses\ApiResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -30,6 +32,11 @@ Route::middleware(['throttle:api'])->group(function (): void {
         );
     })->name('api.v1.health');
 
+    Route::prefix('auth')->name('api.v1.auth.')->group(function (): void {
+        Route::post('/magic-link', [AuthController::class, 'requestMagicLink'])->name('magic-link');
+        Route::post('/verify', [AuthController::class, 'verifyMagicLink'])->name('verify');
+    });
+
     // Authenticated routes via Sanctum
     Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('/user', function (Request $request) {
@@ -38,5 +45,11 @@ Route::middleware(['throttle:api'])->group(function (): void {
                 message: 'Perfil de usuario obtenido con éxito.',
             );
         })->name('api.v1.user');
+
+        Route::prefix('sync')->name('api.v1.sync.')->group(function (): void {
+            Route::post('/push', [SyncController::class, 'push'])->name('push');
+            Route::get('/pull', [SyncController::class, 'pull'])->name('pull');
+            Route::get('/conflicts', [SyncController::class, 'conflicts'])->name('conflicts');
+        });
     });
 });

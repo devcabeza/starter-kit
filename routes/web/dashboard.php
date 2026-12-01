@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureOfflineSessionValid;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
@@ -9,7 +10,7 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 */
 
-Route::middleware(['auth'])->group(function () {
+Route::middleware(['auth', EnsureOfflineSessionValid::class])->group(function () {
     Route::get('/dashboard', function () {
         return view('dashboard', [
             'user' => Auth::user(),

@@ -9,9 +9,14 @@ use App\Application\Auth\Support\MagicLinkTokenHasher;
 use App\Domain\Auth\Exceptions\InvalidMagicLinkTokenException;
 use App\Domain\Auth\Exceptions\MagicLinkTokenAlreadyUsedException;
 use App\Domain\Auth\Exceptions\MagicLinkTokenExpiredException;
+use App\Domain\Auth\Exceptions\NetworkRequiredForAuthException;
 use App\Domain\User\Models\User;
+use App\Ports\Out\Auth\RemoteAuthClientInterface;
+use App\Ports\Out\Auth\RemoteAuthTokenStoreInterface;
 use App\Ports\Out\Persistence\MagicLinkTokenRepositoryInterface;
 use App\Ports\Out\Persistence\UserRepositoryInterface;
+use App\Ports\Out\Runtime\ConnectivityCheckerInterface;
+use App\Ports\Out\Runtime\RuntimeEnvironmentInterface;
 
 final class VerifyMagicLinkTokenAction
 {
@@ -19,12 +24,17 @@ final class VerifyMagicLinkTokenAction
         private readonly UserRepositoryInterface $userRepository,
         private readonly MagicLinkTokenRepositoryInterface $tokenRepository,
         private readonly MagicLinkTokenHasher $hasher,
+        private readonly ?ConnectivityCheckerInterface $connectivity = null,
+        private readonly ?RuntimeEnvironmentInterface $runtime = null,
+        private readonly ?RemoteAuthClientInterface $remoteAuth = null,
+        private readonly ?RemoteAuthTokenStoreInterface $tokenStore = null,
     ) {}
 
     /**
      * @throws InvalidMagicLinkTokenException
      * @throws MagicLinkTokenExpiredException
      * @throws MagicLinkTokenAlreadyUsedException
+     * @throws NetworkRequiredForAuthException
      */
     public function execute(VerifyMagicLinkDTO $dto): User
     {
@@ -33,6 +43,10 @@ final class VerifyMagicLinkTokenAction
 
         if ($normalizedToken === '' || $normalizedEmail === '') {
             throw new InvalidMagicLinkTokenException;
+        }
+
+        if ($this->runtime?->isNative() === true) {
+            return $this->verifyViaRemoteServer($normalizedEmail, $normalizedToken);
         }
 
         $tokenHash = $this->hasher->hash($normalizedToken);
@@ -77,5 +91,26 @@ final class VerifyMagicLinkTokenAction
         }
 
         return $user;
+    }
+
+    private function verifyViaRemoteServer(string $email, string $token): User
+    {
+        if ($this->connectivity !== null && ! $this->connectivity->isOnline()) {
+            throw NetworkRequiredForAuthException::offlineLoginUnavailable();
+        }
+
+        if ($this->remoteAuth === null) {
+            throw new InvalidMagicLinkTokenException;
+        }
+
+        $remote = $this->remoteAuth->verifyMagicLink($email, $token);
+
+        $localUser = $this->userRepository->findByEmail($remote->email)
+            ?? $this->userRepository->create($remote->email, $remote->name);
+
+        $this->userRepository->markEmailAsVerified($localUser->id);
+        $this->tokenStore?->store($remote->bearerToken, $remote->expiresAt);
+
+        return $this->userRepository->findById($localUser->id) ?? $localUser;
     }
 }

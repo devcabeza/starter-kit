@@ -6,9 +6,13 @@ namespace App\Application\Auth\Actions;
 
 use App\Application\Auth\DTOs\SendMagicLinkDTO;
 use App\Application\Auth\Support\MagicLinkTokenHasher;
+use App\Domain\Auth\Exceptions\NetworkRequiredForAuthException;
+use App\Ports\Out\Auth\RemoteAuthClientInterface;
 use App\Ports\Out\Messaging\MagicLinkNotifierInterface;
 use App\Ports\Out\Persistence\MagicLinkTokenRepositoryInterface;
 use App\Ports\Out\Persistence\UserRepositoryInterface;
+use App\Ports\Out\Runtime\ConnectivityCheckerInterface;
+use App\Ports\Out\Runtime\RuntimeEnvironmentInterface;
 use DateTimeImmutable;
 
 final class SendMagicLinkAction
@@ -18,11 +22,24 @@ final class SendMagicLinkAction
         private readonly MagicLinkTokenRepositoryInterface $tokenRepository,
         private readonly MagicLinkNotifierInterface $notifier,
         private readonly MagicLinkTokenHasher $hasher,
+        private readonly ConnectivityCheckerInterface $connectivity,
+        private readonly RuntimeEnvironmentInterface $runtime,
+        private readonly RemoteAuthClientInterface $remoteAuth,
     ) {}
 
     public function execute(SendMagicLinkDTO $dto): void
     {
+        if (! $this->connectivity->isOnline()) {
+            throw NetworkRequiredForAuthException::offlineLoginUnavailable();
+        }
+
         $normalizedEmail = strtolower(trim($dto->email));
+
+        if ($this->runtime->isNative()) {
+            $this->remoteAuth->requestMagicLink($normalizedEmail);
+
+            return;
+        }
 
         $user = $this->userRepository->findByEmail($normalizedEmail);
 
