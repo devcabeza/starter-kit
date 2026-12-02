@@ -10,6 +10,7 @@ use App\Domain\Sync\Models\SyncEntityDefinition;
 use App\Infrastructure\Auth\HttpRemoteAuthClient;
 use App\Infrastructure\Auth\SessionRemoteAuthTokenStore;
 use App\Infrastructure\Messaging\MagicLinkNotifier;
+use App\Infrastructure\Persistence\Eloquent\EloquentSyncPullApplier;
 use App\Infrastructure\Persistence\Eloquent\Repositories\EloquentEntitlementRepository;
 use App\Infrastructure\Persistence\Eloquent\Repositories\EloquentMagicLinkTokenRepository;
 use App\Infrastructure\Persistence\Eloquent\Repositories\EloquentSyncConflictLogRepository;
@@ -36,6 +37,7 @@ use App\Ports\Out\Sync\SyncConflictLogRepositoryInterface;
 use App\Ports\Out\Sync\SyncCursorRepositoryInterface;
 use App\Ports\Out\Sync\SyncEntityRegistryInterface;
 use App\Ports\Out\Sync\SyncOutboxRepositoryInterface;
+use App\Ports\Out\Sync\SyncPullApplierInterface;
 use App\Ports\Out\Sync\SyncRecordStoreInterface;
 use App\Ports\Out\Sync\SyncTransactionManagerInterface;
 use Carbon\CarbonImmutable;
@@ -116,6 +118,11 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(
             SyncCursorRepositoryInterface::class,
             EloquentSyncCursorRepository::class,
+        );
+
+        $this->app->bind(
+            SyncPullApplierInterface::class,
+            EloquentSyncPullApplier::class,
         );
 
         $this->app->bind(
