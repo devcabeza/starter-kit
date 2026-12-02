@@ -16,6 +16,7 @@ use App\Ports\Out\Sync\RemoteSyncTransportInterface;
 use App\Ports\Out\Sync\SyncCursorRepositoryInterface;
 use App\Ports\Out\Sync\SyncEntityRegistryInterface;
 use App\Ports\Out\Sync\SyncOutboxRepositoryInterface;
+use App\Ports\Out\Sync\SyncPullApplierInterface;
 use App\Ports\Out\Sync\SyncRecordStoreInterface;
 use Throwable;
 
@@ -28,6 +29,7 @@ final readonly class RunDeviceSyncAction
         private SyncCursorRepositoryInterface $cursors,
         private SyncRecordStoreInterface $localRecords,
         private RemoteSyncTransportInterface $transport,
+        private ?SyncPullApplierInterface $pullApplier = null,
     ) {}
 
     public function execute(DeviceSyncRequestDTO $request): DeviceSyncResultDTO
@@ -122,7 +124,7 @@ final readonly class RunDeviceSyncAction
                 );
 
                 foreach ($pullResult->records as $record) {
-                    $this->localRecords->saveRecord(new SyncableRecord(
+                    $storedRecord = new SyncableRecord(
                         entityType: $record->entityType,
                         entityId: $record->entityId,
                         userId: $request->userId,
@@ -131,7 +133,10 @@ final readonly class RunDeviceSyncAction
                         deletedAt: $record->deletedAt,
                         lastModifiedByDeviceId: $record->lastModifiedByDeviceId,
                         updatedAt: $record->updatedAt,
-                    ));
+                    );
+
+                    $this->localRecords->saveRecord($storedRecord);
+                    $this->pullApplier?->apply($definition, $storedRecord, $request->userId);
                     $pulledCount++;
                 }
 

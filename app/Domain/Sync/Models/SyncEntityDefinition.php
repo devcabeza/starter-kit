@@ -13,5 +13,6 @@ final readonly class SyncEntityDefinition
         public string $entityType,
         public SyncCategory $category = SyncCategory::Syncable,
         public SyncConflictPolicy $conflictPolicy = SyncConflictPolicy::Lww,
+        public ?string $modelClass = null,
     ) {}
 }
