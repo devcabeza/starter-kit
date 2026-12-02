@@ -28,6 +28,10 @@ return [
         'base_url' => env('SENDRIX_BASE_URL', 'https://sendrix.alejandrocabeza.dev'),
     ],
 
+    'sync' => [
+        'base_url' => env('SYNC_BASE_URL', env('APP_URL', 'http://localhost')),
+    ],
+
     'ses' => [
         'key' => env('AWS_ACCESS_KEY_ID'),
         'secret' => env('AWS_SECRET_ACCESS_KEY'),

@@ -27,9 +27,11 @@ interface MagicLinkTokenRepositoryInterface
     public function findValidToken(string $email, string $tokenHash): ?MagicLinkToken;
 
     /**
-     * Mark a token as used.
+     * Atomically mark a token as used.
+     *
+     * Returns true only for the caller that actually flipped used_at from null.
      */
-    public function markAsUsed(int|string $tokenId): void;
+    public function consumeToken(int|string $tokenId): bool;
 
     /**
      * Invalidate (mark expired or delete) all previous pending tokens for an email.

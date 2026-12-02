@@ -6,6 +6,7 @@ namespace App\Livewire\Auth;
 
 use App\Application\Auth\Actions\SendMagicLinkAction;
 use App\Application\Auth\DTOs\SendMagicLinkDTO;
+use App\Domain\Auth\Exceptions\NetworkRequiredForAuthException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
@@ -54,7 +55,13 @@ class MagicLogin extends Component
             userAgent: $request->userAgent(),
         );
 
-        $sendMagicLinkAction->execute($dto);
+        try {
+            $sendMagicLinkAction->execute($dto);
+        } catch (NetworkRequiredForAuthException) {
+            throw ValidationException::withMessages([
+                'email' => 'Necesitas conexión a internet para iniciar sesión.',
+            ]);
+        }
 
         session(['magic_auth_email' => strtolower(trim($this->email))]);
 

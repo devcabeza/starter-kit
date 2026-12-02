@@ -11,6 +11,7 @@ use App\Application\Auth\DTOs\VerifyMagicLinkDTO;
 use App\Domain\Auth\Exceptions\InvalidMagicLinkTokenException;
 use App\Domain\Auth\Exceptions\MagicLinkTokenAlreadyUsedException;
 use App\Domain\Auth\Exceptions\MagicLinkTokenExpiredException;
+use App\Domain\Auth\Exceptions\NetworkRequiredForAuthException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
@@ -34,7 +35,7 @@ class VerifyToken extends Component
 
     public ?string $successMessage = null;
 
-    public function mount(VerifyMagicLinkTokenAction $verifyAction, Request $request): mixed
+    public function mount(): mixed
     {
         if ($this->email === '') {
             $this->email = (string) session('magic_auth_email', '');
@@ -44,10 +45,16 @@ class VerifyToken extends Component
             return $this->redirectRoute('auth.login', navigate: true);
         }
 
-        // If a token was provided in the URL (1-click email link), attempt verification immediately
+        // A token arriving through the emailed link is captured and the URL is
+        // cleaned without consuming it: link prefetchers (mail scanners,
+        // antivirus, chat previews) must never complete a login on their own.
         if ($this->token !== '') {
-            return $this->processVerification($verifyAction, $request);
+            session(['magic_auth_token' => trim($this->token)]);
+
+            return $this->redirectRoute('auth.verify', ['email' => $this->email], navigate: true);
         }
+
+        $this->token = (string) session('magic_auth_token', '');
 
         return null;
     }
@@ -79,9 +86,16 @@ class VerifyToken extends Component
             userAgent: $request->userAgent(),
         );
 
-        $sendAction->execute($dto);
+        try {
+            $sendAction->execute($dto);
+        } catch (NetworkRequiredForAuthException) {
+            $this->errorMessage = 'Necesitas conexión a internet para reenviar el código.';
+
+            return;
+        }
 
         $this->token = '';
+        session()->forget('magic_auth_token');
         $this->successMessage = 'Hemos enviado un nuevo código de 6 dígitos a tu correo.';
     }
 
@@ -123,6 +137,8 @@ class VerifyToken extends Component
                 $request->session()->regenerate();
                 $request->session()->forget('magic_auth_email');
             }
+
+            session()->forget('magic_auth_token');
 
             return $this->redirectIntended(default: route('dashboard'), navigate: true);
         } catch (InvalidMagicLinkTokenException|MagicLinkTokenExpiredException|MagicLinkTokenAlreadyUsedException $e) {
