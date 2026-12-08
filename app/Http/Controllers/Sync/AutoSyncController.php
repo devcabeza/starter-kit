@@ -9,6 +9,7 @@ use App\Application\Sync\DTOs\DeviceSyncRequestDTO;
 use App\Http\Controllers\Controller;
 use App\Ports\Out\Auth\RemoteAuthTokenStoreInterface;
 use App\Ports\Out\Runtime\ConnectivityCheckerInterface;
+use App\Ports\Out\Runtime\DeviceIdentityInterface;
 use App\Ports\Out\Runtime\RuntimeEnvironmentInterface;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -22,6 +23,7 @@ final class AutoSyncController extends Controller
         RuntimeEnvironmentInterface $runtime,
         ConnectivityCheckerInterface $connectivity,
         RemoteAuthTokenStoreInterface $tokenStore,
+        DeviceIdentityInterface $deviceIdentity,
         RunDeviceSyncAction $syncAction,
     ): Response {
         if (! $runtime->isNative() || ! $connectivity->isOnline()) {
@@ -35,8 +37,7 @@ final class AutoSyncController extends Controller
             return response()->noContent();
         }
 
-        $deviceId = $request->session()->get('device_id');
-        $resolvedDeviceId = is_string($deviceId) && $deviceId !== '' ? $deviceId : 'nativephp-device';
+        $resolvedDeviceId = $deviceIdentity->getDeviceId();
 
         try {
             $syncAction->execute(new DeviceSyncRequestDTO(
