@@ -1,0 +1,127 @@
+name: Build & Publish Docker Image
+
+on:
+  push:
+    branches:
+      - main
+      - staging
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: 'Target environment to build'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  build-and-push:
+    name: Build & Push Docker Image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Resolve target environment
+        id: target
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GIT_REF: ${{ github.ref }}
+          INPUT_TARGET: ${{ inputs.target_env }}
+        run: |
+          set -euo pipefail
+
+          IMAGE_NAME=$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          SHORT_SHA=$(git rev-parse --short HEAD)
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TARGET="$INPUT_TARGET"
+          elif [ "$GIT_REF" = "refs/heads/staging" ]; then
+            TARGET="staging"
+          else
+            TARGET="production"
+          fi
+
+          if [ "$TARGET" = "staging" ]; then
+            DOCKERFILE="docker/staging/Dockerfile.staging"
+            TAGS="${REGISTRY}/${IMAGE_NAME}:staging,${REGISTRY}/${IMAGE_NAME}:staging-${SHORT_SHA}"
+          else
+            DOCKERFILE="docker/prod/Dockerfile.prod"
+            TAGS="${REGISTRY}/${IMAGE_NAME}:latest,${REGISTRY}/${IMAGE_NAME}:production,${REGISTRY}/${IMAGE_NAME}:prod-${SHORT_SHA}"
+          fi
+
+          {
+            echo "env=${TARGET}"
+            echo "dockerfile=${DOCKERFILE}"
+            echo "image_name=${REGISTRY}/${IMAGE_NAME}"
+            echo "tags=${TAGS}"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Target: ${TARGET} | Dockerfile: ${DOCKERFILE} | Tags: ${TAGS}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ steps.target.outputs.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.target.outputs.tags }}
+          cache-from: type=gha,scope=docker-${{ steps.target.outputs.env }}
+          cache-to: type=gha,mode=max,scope=docker-${{ steps.target.outputs.env }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Trigger Coolify deployment
+        env:
+          TARGET_ENV: ${{ steps.target.outputs.env }}
+          COOLIFY_WEBHOOK_PRODUCTION: ${{ secrets.COOLIFY_WEBHOOK_PRODUCTION }}
+          COOLIFY_WEBHOOK_STAGING: ${{ secrets.COOLIFY_WEBHOOK_STAGING }}
+          COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          if [ "$TARGET_ENV" = "staging" ]; then
+            WEBHOOK_URL="${COOLIFY_WEBHOOK_STAGING:-}"
+          else
+            WEBHOOK_URL="${COOLIFY_WEBHOOK_PRODUCTION:-}"
+          fi
+
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "::notice::Coolify deploy webhook for '${TARGET_ENV}' is not configured. Image pushed to GHCR."
+            exit 0
+          fi
+
+          if [ -n "${COOLIFY_API_TOKEN:-}" ]; then
+            curl -fsS -H "Authorization: Bearer ${COOLIFY_API_TOKEN}" "$WEBHOOK_URL"
+          else
+            curl -fsS "$WEBHOOK_URL"
+          fi
+
+          echo "Coolify deployment triggered for ${TARGET_ENV}."
