@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Laravel 13 + Livewire 4 starter kit ("Laravertex"): passwordless magic-link auth, Polar payments, and a Capacitor mobile shell. PHP 8.4, Node 22, Pest 5, Tailwind 4 + daisyUI 5. No `vendor/` or `node_modules/` in a fresh checkout.
+Laravel 13 + Livewire 4 starter kit ("Laravertex"): passwordless magic-link auth, Polar payments, and a NativePHP mobile shell. PHP 8.4, Node 22, Pest 5, Tailwind 4 + daisyUI 5. No `vendor/` or `node_modules/` in a fresh checkout.
 
 ## Commands
 
