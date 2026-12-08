@@ -8,6 +8,7 @@ use App\Livewire\Auth\VerifyToken;
 use App\Ports\Out\Auth\RemoteAuthTokenStoreInterface;
 use App\Ports\Out\Runtime\ConnectivityCheckerInterface;
 use App\Ports\Out\Runtime\RuntimeEnvironmentInterface;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
@@ -118,4 +119,15 @@ test('native runtime delegates magic login and verification to remote server api
 
     $this->assertDatabaseHas('users', ['email' => 'remote@example.com']);
     expect(app(RemoteAuthTokenStoreInterface::class)->getToken())->toBe('sanctum-remote-token-xyz');
+
+    $resolvedDeviceId = session('device_id');
+    expect($resolvedDeviceId)->toBeString()->not->toBeEmpty()->not->toBe('nativephp-mobile');
+
+    Http::assertSent(function (Request $request) use ($resolvedDeviceId): bool {
+        if (! str_contains($request->url(), '/api/v1/auth/verify')) {
+            return false;
+        }
+
+        return $request['device_name'] === $resolvedDeviceId;
+    });
 });

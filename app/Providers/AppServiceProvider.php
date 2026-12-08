@@ -20,6 +20,7 @@ use App\Infrastructure\Persistence\Eloquent\Repositories\EloquentSyncRecordStore
 use App\Infrastructure\Persistence\Eloquent\Repositories\EloquentUserRepository;
 use App\Infrastructure\Persistence\Eloquent\SyncTransactionManager;
 use App\Infrastructure\Runtime\NativeConnectivityChecker;
+use App\Infrastructure\Runtime\NativeDeviceIdentity;
 use App\Infrastructure\Runtime\NativeRuntimeEnvironment;
 use App\Infrastructure\Sync\HttpRemoteSyncTransport;
 use App\Infrastructure\Sync\InMemorySyncEntityRegistry;
@@ -31,6 +32,7 @@ use App\Ports\Out\Messaging\MagicLinkNotifierInterface;
 use App\Ports\Out\Persistence\MagicLinkTokenRepositoryInterface;
 use App\Ports\Out\Persistence\UserRepositoryInterface;
 use App\Ports\Out\Runtime\ConnectivityCheckerInterface;
+use App\Ports\Out\Runtime\DeviceIdentityInterface;
 use App\Ports\Out\Runtime\RuntimeEnvironmentInterface;
 use App\Ports\Out\Sync\RemoteSyncTransportInterface;
 use App\Ports\Out\Sync\SyncConflictLogRepositoryInterface;
@@ -103,6 +105,11 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(
             ConnectivityCheckerInterface::class,
             NativeConnectivityChecker::class,
+        );
+
+        $this->app->bind(
+            DeviceIdentityInterface::class,
+            NativeDeviceIdentity::class,
         );
 
         $this->app->bind(

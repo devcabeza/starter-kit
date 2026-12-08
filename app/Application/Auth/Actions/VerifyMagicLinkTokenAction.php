@@ -16,6 +16,7 @@ use App\Ports\Out\Auth\RemoteAuthTokenStoreInterface;
 use App\Ports\Out\Persistence\MagicLinkTokenRepositoryInterface;
 use App\Ports\Out\Persistence\UserRepositoryInterface;
 use App\Ports\Out\Runtime\ConnectivityCheckerInterface;
+use App\Ports\Out\Runtime\DeviceIdentityInterface;
 use App\Ports\Out\Runtime\RuntimeEnvironmentInterface;
 
 final class VerifyMagicLinkTokenAction
@@ -28,6 +29,7 @@ final class VerifyMagicLinkTokenAction
         private readonly ?RuntimeEnvironmentInterface $runtime = null,
         private readonly ?RemoteAuthClientInterface $remoteAuth = null,
         private readonly ?RemoteAuthTokenStoreInterface $tokenStore = null,
+        private readonly ?DeviceIdentityInterface $deviceIdentity = null,
     ) {}
 
     /**
@@ -103,7 +105,8 @@ final class VerifyMagicLinkTokenAction
             throw new InvalidMagicLinkTokenException;
         }
 
-        $remote = $this->remoteAuth->verifyMagicLink($email, $token);
+        $deviceName = $this->deviceIdentity?->getDeviceId() ?? 'nativephp-mobile';
+        $remote = $this->remoteAuth->verifyMagicLink($email, $token, $deviceName);
 
         $localUser = $this->userRepository->findByEmail($remote->email)
             ?? $this->userRepository->create($remote->email, $remote->name);
