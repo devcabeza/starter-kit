@@ -1,21 +1,8 @@
 # ============================================================
-# Dockerfile.staging — Laravel for Coolify Staging (nginx + php-fpm)
+# Dockerfile.staging — Laravel for Coolify Staging (nginx + php-fpm + horizon + scheduler)
 # ============================================================
 
-# --- Stage 1: Build frontend assets ---
-FROM node:22-slim AS frontend
-
-WORKDIR /app
-
-COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
-
-COPY vite.config.js ./
-COPY resources/ resources/
-RUN npm run build
-
-
-# --- Stage 2: Install PHP dependencies ---
+# --- Stage 1: Install PHP dependencies ---
 FROM composer:2 AS deps
 
 WORKDIR /app
@@ -30,13 +17,28 @@ RUN composer install \
     && composer dump-autoload --optimize --no-dev --no-scripts
 
 
+# --- Stage 2: Build frontend assets ---
+FROM node:22-slim AS frontend
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+COPY vite.config.js ./
+COPY resources/ resources/
+COPY --from=deps /app/vendor/laravel/framework/src/Illuminate/Pagination/resources/views vendor/laravel/framework/src/Illuminate/Pagination/resources/views
+RUN npm run build
+
+
 # --- Stage 3: Final staging image (nginx + php-fpm) ---
 FROM php:8.4-fpm-bookworm
 
-# Install nginx and system dependencies
+# Install nginx, supervisor, and system dependencies
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        nginx \
+       supervisor \
        curl \
        unzip \
        git \
@@ -85,12 +87,17 @@ RUN sed -i 's/^user = www-data/user = app/' /usr/local/etc/php-fpm.d/www.conf \
     && sed -i 's/^group = www-data/group = app/' /usr/local/etc/php-fpm.d/www.conf
 
 # Override zz-docker.conf to listen on unix socket (this file overrides www.conf)
-RUN printf '[www]\nlisten = /var/run/php/php8.4-fpm.sock\nlisten.owner = app\nlisten.group = app\n' > /usr/local/etc/php-fpm.d/zz-docker.conf
+RUN printf '[global]\ndaemonize = no\n\n[www]\nlisten = /var/run/php/php8.4-fpm.sock\nlisten.owner = app\nlisten.group = app\n' > /usr/local/etc/php-fpm.d/zz-docker.conf
 
 # Nginx configuration
-RUN rm /etc/nginx/sites-enabled/default
+RUN rm /etc/nginx/sites-enabled/default \
+    && ln -sf /dev/stdout /var/log/nginx/access.log \
+    && ln -sf /dev/stderr /var/log/nginx/error.log
 COPY docker/staging/nginx.conf /etc/nginx/sites-available/laravel.conf
 RUN ln -s /etc/nginx/sites-available/laravel.conf /etc/nginx/sites-enabled/laravel.conf
+
+# Supervisor configuration (php-fpm, nginx, horizon, scheduler)
+COPY docker/supervisor/supervisord.conf /etc/supervisor/supervisord.conf
 
 # Non-root user for app files
 RUN groupadd -g 1000 -r app && useradd -g 1000 -r -s /bin/false app
@@ -121,18 +128,23 @@ COPY --from=frontend /app/dist/ public/build/
 
 # Recreate storage/cache directories (excluded by .dockerignore)
 RUN mkdir -p storage/framework/{sessions,views,cache} \
+    storage/logs \
+    storage/app/public \
     bootstrap/cache \
     && chown -R app:app /var/www/html \
     && chmod -R 775 storage bootstrap/cache
 
-# Entrypoint
-COPY docker/staging/entrypoint-staging.sh /usr/local/bin/entrypoint-staging
-RUN chmod +x /usr/local/bin/entrypoint-staging
+# Entrypoint & healthcheck
+COPY docker/common/entrypoint.sh /usr/local/bin/entrypoint
+COPY docker/common/healthcheck.sh /usr/local/bin/healthcheck
+RUN chmod +x /usr/local/bin/entrypoint /usr/local/bin/healthcheck
+
+ENV APP_ENV_LABEL=staging
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:8000/health || grep -qs "horizon" /proc/[0-9]*/cmdline || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD /usr/local/bin/healthcheck
 
-ENTRYPOINT ["entrypoint-staging"]
-CMD ["nginx", "-g", "daemon off;"]
+ENTRYPOINT ["entrypoint"]
+CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/supervisord.conf"]
