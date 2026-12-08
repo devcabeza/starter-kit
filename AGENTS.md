@@ -57,8 +57,9 @@ New feature flow: domain model/exception → application action + DTO → outbou
 ## Testing notes
 
 - Write a Feature test first for every behavior reachable through a request; write unit tests only for logic that does not use the framework. Test observable behavior, not implementation details.
-- Real-browser tests are unavailable (`pest-plugin-browser` is not installed); do not add it unless the user asks.
-- `tests/Pest.php` applies `RefreshDatabase` to all Feature tests automatically.
+- Real-browser tests live in `tests/Browser` (`pestphp/pest-plugin-browser` + Playwright Chromium). Run `npx playwright install chromium` once locally if the browser binary is missing.
+- **Browser test rule (mandatory for new views):** Whenever a new page or routable Livewire view is created, add a corresponding browser test in `tests/Browser/` verifying rendering, key user interactions, and `assertNoJavascriptErrors()` (run `npm run build` first if CSS/JS changed). Keep small partials/UI wrappers in `tests/Feature`.
+- `tests/Pest.php` applies `RefreshDatabase` to all `Feature` and `Browser` tests automatically.
 - `phpunit.xml` runs tests on SQLite `:memory:`; CI runs Postgres 17 with PHP 8.4. Do not assume a local Postgres is needed for tests.
 - `tests/Feature/ArchitectureTest.php` enforces the layer rules, strict types, and banned debug helpers. `tests/Feature/Components/DaisyUiWrappersTest.php` pins wrapper markup, touch targets, and attribute passthrough — keep both green when touching architecture or components.
 
