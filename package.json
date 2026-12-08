@@ -23,6 +23,7 @@
     },
     "devDependencies": {
         "daisyui": "^5.7.42",
+        "playwright": "^1.65.2",
         "typescript": "^5.9.3"
     },
     "overrides": {

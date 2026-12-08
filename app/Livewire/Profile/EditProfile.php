@@ -6,6 +6,7 @@ namespace App\Livewire\Profile;
 
 use App\Application\User\Actions\UpdateProfileInformationAction;
 use App\Application\User\DTOs\UpdateProfileDTO;
+use App\Domain\Sync\Exceptions\NetworkRequiredException;
 use App\Domain\User\Exceptions\EmailAlreadyInUseException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
@@ -59,11 +60,16 @@ class EditProfile extends Component
             );
 
             $updateProfileAction->execute($dto);
+            $currentUser->refresh();
 
             $this->saved = true;
         } catch (EmailAlreadyInUseException $e) {
             throw ValidationException::withMessages([
                 'email' => $e->getMessage(),
+            ]);
+        } catch (NetworkRequiredException) {
+            throw ValidationException::withMessages([
+                'email' => 'Necesitas conexión a internet para actualizar tu perfil.',
             ]);
         }
     }

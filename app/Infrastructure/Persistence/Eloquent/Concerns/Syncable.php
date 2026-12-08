@@ -10,10 +10,6 @@ use Illuminate\Database\Eloquent\Model;
 
 trait Syncable
 {
-    private static bool $syncingDisabled = false;
-
-    private static bool $forceOutbox = false;
-
     public static function bootSyncable(): void
     {
         static::saved(function (Model $model): void {
@@ -38,19 +34,19 @@ trait Syncable
      */
     public static function withoutSyncing(callable $callback): mixed
     {
-        $previous = self::$syncingDisabled;
-        self::$syncingDisabled = true;
+        $previous = SyncableState::$syncingDisabled;
+        SyncableState::$syncingDisabled = true;
 
         try {
             return $callback();
         } finally {
-            self::$syncingDisabled = $previous;
+            SyncableState::$syncingDisabled = $previous;
         }
     }
 
     public static function forceOutboxRecording(bool $enabled): void
     {
-        self::$forceOutbox = $enabled;
+        SyncableState::$forceOutbox = $enabled;
     }
 
     public function syncEntityType(): string
@@ -82,7 +78,7 @@ trait Syncable
 
     private function enqueueSyncMutation(SyncOperation $operation): void
     {
-        if (self::$syncingDisabled || ! self::shouldRecordOutbox()) {
+        if (SyncableState::$syncingDisabled || ! self::shouldRecordOutbox()) {
             return;
         }
 
@@ -105,7 +101,7 @@ trait Syncable
 
     private static function shouldRecordOutbox(): bool
     {
-        if (self::$forceOutbox) {
+        if (SyncableState::$forceOutbox) {
             return true;
         }
 

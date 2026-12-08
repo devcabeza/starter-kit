@@ -296,54 +296,87 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Resolve target environment
+        id: ios-env
+        env:
+          PRODUCTION_URL: ${{ secrets.PRODUCTION_URL }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${PRODUCTION_URL:-}" ]; then
+            echo "::warning::PRODUCTION_URL is not set. Skipping iOS build."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          {
+            echo "should_build=true"
+            echo "server_url=$PRODUCTION_URL"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Setup PHP
+        if: steps.ios-env.outputs.should_build == 'true'
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, xml, ctype, iconv, intl, pdo_sqlite, sqlite3, zip
+          coverage: none
+
+      - name: Install Composer dependencies
+        if: steps.ios-env.outputs.should_build == 'true'
+        run: composer install --no-interaction --prefer-dist --no-dev --optimize-autoloader
+
       - name: Setup Node.js
+        if: steps.ios-env.outputs.should_build == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
 
-      - name: Install dependencies
+      - name: Install Node dependencies
+        if: steps.ios-env.outputs.should_build == 'true'
         run: npm ci
 
-      - name: Create .env file for Capacitor
+      - name: Configure NativePHP .env
+        if: steps.ios-env.outputs.should_build == 'true'
         run: |
-          echo "CAPACITOR_APP_ID=$ANDROID_PACKAGE_NAME" > .env
-          echo "CAPACITOR_APP_NAME=$APP_NAME" >> .env
-          echo "CAPACITOR_WEB_DIR=dist" >> .env
-          echo "CAPACITOR_SERVER_URL=${{ secrets.PRODUCTION_URL }}" >> .env
-          echo "CAPACITOR_SERVER_CLEARTEXT=false" >> .env
-          echo "CAPACITOR_ANDROID_SCHEME=https" >> .env
-          echo "FRONTEND_URL=${{ secrets.PRODUCTION_URL }}" >> .env
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          cp .env.example .env
+          php artisan key:generate --force
+
+          {
+            echo "APP_NAME=\"${APP_NAME}\""
+            echo "APP_URL=${{ steps.ios-env.outputs.server_url }}"
+            echo "SYNC_BASE_URL=${{ steps.ios-env.outputs.server_url }}"
+            echo "NATIVEPHP_APP_ID=${ANDROID_PACKAGE_NAME}"
+            echo "NATIVEPHP_APP_VERSION=${VERSION}"
+            echo "NATIVEPHP_APP_VERSION_CODE=${GITHUB_RUN_NUMBER}"
+          } >> .env
 
       - name: Build web assets
+        if: steps.ios-env.outputs.should_build == 'true'
         run: npm run build
         env:
-          VITE_APP_URL: ${{ secrets.PRODUCTION_URL }}
+          VITE_APP_URL: ${{ steps.ios-env.outputs.server_url }}
 
-      - name: Setup Capacitor
+      - name: Install NativePHP iOS runtime
+        if: steps.ios-env.outputs.should_build == 'true'
+        run: php artisan native:install ios --no-interaction
+
+      - name: Build iOS IPA via NativePHP
+        if: steps.ios-env.outputs.should_build == 'true'
         run: |
-          npm install @capacitor/ios
-          npx cap add ios
-
-      - name: Sync Capacitor
-        run: npx cap sync ios
-
-      - name: Build iOS IPA
-        run: |
-          cd ios/App
-          xcodebuild -workspace App.xcworkspace \
-                     -scheme App \
-                     -configuration Release \
-                     -archivePath $PWD/build/App.xcarchive \
-                     archive
-          xcodebuild -exportArchive \
-                     -archivePath $PWD/build/App.xcarchive \
-                     -exportOptionsPlist $PWD/exportOptions.plist \
-                     -exportPath $PWD/build
+          set -euo pipefail
+          php artisan native:package ios --build=release
+          IPA_SRC=$(find nativephp/ios -name "*.ipa" | head -n 1)
+          mkdir -p dist/mobile
+          cp "$IPA_SRC" dist/mobile/laravertex.ipa
 
       - name: Upload IPA artifact
+        if: steps.ios-env.outputs.should_build == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ios-ipa-${{ github.sha }}
-          path: ios/App/build/App.ipa
+          path: dist/mobile/laravertex.ipa
           retention-days: 30
