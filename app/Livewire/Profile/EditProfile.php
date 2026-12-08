@@ -60,6 +60,7 @@ class EditProfile extends Component
             );
 
             $updateProfileAction->execute($dto);
+            $currentUser->refresh();
 
             $this->saved = true;
         } catch (EmailAlreadyInUseException $e) {
