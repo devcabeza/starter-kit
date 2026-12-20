@@ -129,6 +129,7 @@ Cada imagen ejecuta un **contenedor único** gestionado por [`docker/supervisor/
 
 ## Documentación adicional
 
+- [Registros de Decisiones de Arquitectura (ADRs)](docs/adr/README.md)
 - [Guía de sincronización Offline-First](docs/OFFLINE_SYNC.md)
 - [Guía de build móvil con GitHub Actions](docs/MOBILE_BUILD_SETUP.md)
 - [Variables de entorno de producción](.env.example.prod)
